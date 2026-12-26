@@ -6,7 +6,7 @@ import java.awt.*;
 // Draws one bar for each day of sales
 public class SalesChart extends JPanel {
 
-    private final long[] sales;
+    private long[] sales;
 
     private int from = 0;       // selected range, 0 means nothing selected
     private int to = 0;
@@ -16,12 +16,44 @@ public class SalesChart extends JPanel {
         setBackground(Color.WHITE);
         setFont(new Font("Segoe UI", Font.PLAIN, 14));
     }
+
     // Remember which days to highlight, then draw the chart again
     public void setRange(int from, int to) {
         this.from = from;
         this.to = to;
         repaint();
     }
+
+    // Show another set of sales, for example 100,000 days
+    public void setSales(long[] sales) {
+        this.sales = sales;
+        repaint();
+    }
+
+    // Used when there are too many days to draw one bar for each:
+    // every 1-pixel column shows the average of a group of days
+    private void drawManyDays(Graphics g, int margin, int chartHeight, long max) {
+        int columns = getWidth() - 2 * margin;
+        for (int c = 0; c < columns; c++) {
+            int first = (int) ((long) c * sales.length / columns);
+            int last = (int) ((long) (c + 1) * sales.length / columns);    // not included
+            last = Math.max(last, first + 1);                              // at least one day
+            long sum = 0;
+            for (int i = first; i < last; i++) {
+                sum += sales[i];
+            }
+            long average = sum / (last - first);
+            int height = (int) (average * chartHeight / max);
+
+            boolean selected = first + 1 <= to && last >= from;
+            g.setColor(selected ? new Color(251, 191, 36) : new Color(150, 170, 192));
+            g.fillRect(margin + c, getHeight() - margin - height, 1, height);
+        }
+        g.setColor(new Color(107, 114, 128));
+        g.drawString("Day 1", margin, getHeight() - margin + 18);
+        g.drawString("Day " + sales.length, getWidth() - margin - 80, getHeight() - margin + 18);
+    }
+
     // Swing calls this whenever the chart needs to be drawn
     @Override
     protected void paintComponent(Graphics g) {
@@ -37,6 +69,11 @@ public class SalesChart extends JPanel {
         long max = 1;
         for (long value : sales) {
             max = Math.max(max, value);
+        }
+
+        if (sales.length > 100) {
+            drawManyDays(g, margin, chartHeight, max);
+            return;
         }
 
         for (int i = 0; i < sales.length; i++) {

@@ -3,13 +3,8 @@ package gui;
 import javax.swing.*;
 import java.awt.*;
 
-import core.BruteForceArray;
-import core.FenwickTree;
-import core.RangeSumAPI;
-import core.SegmentTree;
-import core.BenchMark;
-import core.PrefixSumArray;
-import core.SalesDataGenerator;
+import core.*;
+import data.*;
 
 public class MainWindow extends JFrame {
 

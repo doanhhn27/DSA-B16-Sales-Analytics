@@ -1,7 +1,7 @@
 package core;
 import java.util.Random;
 
-/** Runs the B16 example and randomized correctness checks for Student A's structures. */
+/** Runs the B16 example and randomized correctness checks for all range-sum structures. */
 public final class RangeSumStructures {
     private RangeSumStructures() {
     }
@@ -10,6 +10,7 @@ public final class RangeSumStructures {
         long[] demoValues = {5, 2, 7, 3, 4};
         RangeSumAPI[] structures = {
                 new BruteForceArray(demoValues),
+                new PrefixSumArray(demoValues),
                 new FenwickTree(demoValues),
                 new SegmentTree(demoValues)
         };
@@ -30,8 +31,22 @@ public final class RangeSumStructures {
             throw new AssertionError("Segment tree range maximum is incorrect.");
         }
 
+        verifyPrefixSumUpdateIsAtomic();
         runRandomizedCorrectnessTest(10_000, 20261222L);
         System.out.println("Randomized correctness test passed: 10,000 operations.");
+    }
+
+    private static void verifyPrefixSumUpdateIsAtomic() {
+        PrefixSumArray prefixSum = new PrefixSumArray(new long[] {Long.MAX_VALUE, 0});
+        try {
+            prefixSum.update(1, 1);
+            throw new AssertionError("An overflowing prefix-sum update should fail.");
+        } catch (ArithmeticException expected) {
+            if (prefixSum.getValue(1) != 0
+                    || prefixSum.rangeSum(0, 1) != Long.MAX_VALUE) {
+                throw new AssertionError("A failed prefix-sum update changed stored data.");
+            }
+        }
     }
 
     private static void runRandomizedCorrectnessTest(int operations, long seed) {
@@ -44,6 +59,7 @@ public final class RangeSumStructures {
 
         RangeSumAPI[] structures = {
                 new BruteForceArray(oracleValues),
+                new PrefixSumArray(oracleValues),
                 new FenwickTree(oracleValues),
                 new SegmentTree(oracleValues)
         };
@@ -81,7 +97,7 @@ public final class RangeSumStructures {
                 for (int i = left + 1; i <= right; i++) {
                     expectedMax = Math.max(expectedMax, oracleValues[i]);
                 }
-                long actualMax = ((SegmentTree) structures[2]).rangeMax(left, right);
+                long actualMax = ((SegmentTree) structures[3]).rangeMax(left, right);
                 if (actualMax != expectedMax) {
                     throw new AssertionError("Segment tree range maximum is incorrect.");
                 }

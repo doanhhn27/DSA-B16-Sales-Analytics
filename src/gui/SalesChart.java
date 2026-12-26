@@ -3,62 +3,126 @@ package gui;
 import javax.swing.*;
 import java.awt.*;
 
-// Draws one bar for each day of sales
 public class SalesChart extends JPanel {
 
-    private final long[] sales;
-
-    private int from = 0;       // selected range, 0 means nothing selected
-    private int to = 0;
+    private long[] sales;
+    private int from;
+    private int to;
 
     public SalesChart(long[] sales) {
-        this.sales = sales;     // same array as MainWindow, not a copy
+        setSales(sales);
         setBackground(Color.WHITE);
-        setFont(new Font("Segoe UI", Font.PLAIN, 14));
+        setFont(new Font("Segoe UI", Font.PLAIN, 12));
     }
-    // Remember which days to highlight, then draw the chart again
+
+    public void setSales(long[] sales) {
+        if (sales == null || sales.length == 0) {
+            throw new IllegalArgumentException("Chart data must contain at least one day.");
+        }
+        this.sales = sales;
+        from = 0;
+        to = 0;
+        repaint();
+    }
+
     public void setRange(int from, int to) {
         this.from = from;
         this.to = to;
         repaint();
     }
-    // Swing calls this whenever the chart needs to be drawn
+
     @Override
-    protected void paintComponent(Graphics g) {
-        super.paintComponent(g);        // clear the old drawing
-
-        ((Graphics2D) g).setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        
-        int margin = 40;        // empty space around the bars
-        int chartHeight = getHeight() - 2 * margin;
-        int slotWidth = (getWidth() - 2 * margin) / sales.length;
-
-        // Find the largest value so the tallest bar fits the chart
-        long max = 1;
-        for (long value : sales) {
-            max = Math.max(max, value);
+    protected void paintComponent(Graphics graphics) {
+        super.paintComponent(graphics);
+        if (sales == null || sales.length == 0) {
+            return;
         }
 
-        for (int i = 0; i < sales.length; i++) {
-            int barHeight = (int) (sales[i] * chartHeight / max);
-            int x = margin + i * slotWidth;
-            int y = getHeight() - margin - barHeight;      // y = 0 is the TOP of the panel
+        Graphics2D g = (Graphics2D) graphics.create();
+        try {
+            g.setRenderingHint(
+                    RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 
-            boolean selected = i + 1 >= from && i + 1 <= to;
-
-            if (from == 0) {
-                g.setColor(new Color(70, 130, 180));       // nothing selected yet: blue
-            } else if (selected) {
-                g.setColor(new Color(251, 191, 36));       // inside the range: yellow
-            } else {
-                g.setColor(new Color(150, 170, 192));      // outside the range: grayish blue
+            int left = 46;
+            int right = getWidth() - 18;
+            int top = 34;
+            int bottom = getHeight() - 42;
+            int plotWidth = right - left;
+            int plotHeight = bottom - top;
+            if (plotWidth <= 0 || plotHeight <= 0) {
+                return;
             }
 
-            g.fillRect(x + slotWidth / 4, y, slotWidth / 2, barHeight);
+            double minValue = 0;
+            double maxValue = 0;
+            for (long value : sales) {
+                minValue = Math.min(minValue, value);
+                maxValue = Math.max(maxValue, value);
+            }
+            if (minValue == 0 && maxValue == 0) {
+                maxValue = 1;
+            }
+            double valueRange = maxValue - minValue;
+            int zeroY = top + (int) Math.round(maxValue / valueRange * plotHeight);
 
             g.setColor(new Color(107, 114, 128));
-            g.drawString(String.valueOf(sales[i]), x + slotWidth / 2 - 4, y - 5);
-            g.drawString("Day " + (i + 1), x + slotWidth / 2 - 15, getHeight() - margin + 18);
+            g.drawString("Daily sales (large datasets are grouped for display)", left, 20);
+            g.drawLine(left, zeroY, right, zeroY);
+
+            int barCount = Math.min(sales.length, Math.max(1, plotWidth / 3));
+            double slotWidth = (double) plotWidth / barCount;
+            FontMetrics metrics = g.getFontMetrics();
+
+            for (int bar = 0; bar < barCount; bar++) {
+                int start = (int) ((long) bar * sales.length / barCount);
+                int end = (int) ((long) (bar + 1) * sales.length / barCount);
+                double total = 0;
+                for (int day = start; day < end; day++) {
+                    total += sales[day];
+                }
+                double average = total / (end - start);
+
+                int valueY = top + (int) Math.round(
+                        (maxValue - average) / valueRange * plotHeight);
+                int barTop = Math.min(zeroY, valueY);
+                int barHeight = Math.max(1, Math.abs(zeroY - valueY));
+                int slotLeft = left + (int) Math.round(bar * slotWidth);
+                int slotRight = left + (int) Math.round((bar + 1) * slotWidth);
+                int barWidth = Math.max(1, (int) ((slotRight - slotLeft) * 0.7));
+                int x = slotLeft + (slotRight - slotLeft - barWidth) / 2;
+
+                boolean selected = from > 0 && from <= end && to >= start + 1;
+                g.setColor(selected
+                        ? new Color(251, 191, 36)
+                        : new Color(70, 130, 180));
+                g.fillRect(x, barTop, barWidth, barHeight);
+
+                if (barCount <= 12) {
+                    String valueLabel = Long.toString(Math.round(average));
+                    int labelX = x + (barWidth - metrics.stringWidth(valueLabel)) / 2;
+                    int labelY = average >= 0
+                            ? Math.max(top + metrics.getAscent(), barTop - 5)
+                            : Math.min(bottom, barTop + barHeight + metrics.getAscent());
+                    g.setColor(new Color(107, 114, 128));
+                    g.drawString(valueLabel, labelX, labelY);
+                    String dayLabel = "Day " + (start + 1);
+                    int dayX = slotLeft + (slotRight - slotLeft
+                            - metrics.stringWidth(dayLabel)) / 2;
+                    g.drawString(dayLabel, dayX, getHeight() - 12);
+                }
+            }
+
+            if (barCount > 12) {
+                for (int tick = 0; tick <= 5; tick++) {
+                    int day = 1 + (int) ((long) tick * (sales.length - 1) / 5);
+                    int x = left + (int) Math.round(plotWidth * tick / 5.0);
+                    String label = "Day " + day;
+                    g.setColor(new Color(107, 114, 128));
+                    g.drawString(label, x - metrics.stringWidth(label) / 2, getHeight() - 12);
+                }
+            }
+        } finally {
+            g.dispose();
         }
     }
 }

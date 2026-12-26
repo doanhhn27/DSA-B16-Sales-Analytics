@@ -1,31 +1,47 @@
 package gui;
 
+import core.BruteForceArray;
+import core.FenwickTree;
+import core.PrefixSumArray;
+import core.RangeSumAPI;
+import core.SalesDataGenerator;
+import core.SegmentTree;
+import core.BenchMark;
+
 import javax.swing.*;
 import java.awt.*;
+import java.util.concurrent.ExecutionException;
 
 public class MainWindow extends JFrame {
 
-    // Sample sales from the topic sheet: day 1 = 5, day 2 = 2, ...
-    // Temporary: will be replaced by Student A's data structures
-    private final long[] sales = {5, 2, 7, 3, 4};
-    // Bar chart of daily sales
+    private AlgorithmOption activeAlgorithm = AlgorithmOption.BRUTE_FORCE;
+    private long[] sales = SalesDataGenerator.demoSales();
+    private RangeSumAPI rangeSum = activeAlgorithm.create(sales);
     private final SalesChart chart = new SalesChart(sales);
-    // Input boxes (the text is the starting value, the number is the width)
-    private final JTextField fromField = new JTextField("2", 5);
-    private final JTextField toField = new JTextField("4", 5);
-    private final JTextField dayField = new JTextField("3", 5);
-    private final JTextField valueField = new JTextField("10", 5);
-
-    // Shows the answer or an error message
-    private final JLabel resultLabel = new JLabel("Result: -");
+    private final JComboBox<AlgorithmOption> algorithmSelector =
+            new JComboBox<>(AlgorithmOption.values());
+    private final JComboBox<DatasetOption> datasetSelector =
+            new JComboBox<>(DatasetOption.values());
+    private final JTextField fromField = new JTextField("2", 7);
+    private final JTextField toField = new JTextField("4", 7);
+    private final JTextField dayField = new JTextField("3", 7);
+    private final JTextField valueField = new JTextField("10", 10);
+    private final JLabel resultLabel = new JLabel("Select a range or update a day.");
+    private final JButton benchmarkButton = new JButton("Run all benchmarks (1,000 ops)");
 
     public MainWindow() {
-        setTitle("Live Sales Analytics");
-        setSize(800, 500);
-        setLocationRelativeTo(null);            // open in the middle of the screen
+        setTitle("Sales Analytics - Range Sum Structures");
+        setSize(1050, 650);
+        setMinimumSize(new Dimension(800, 500));
+        setLocationRelativeTo(null);
         setDefaultCloseOperation(EXIT_ON_CLOSE);
 
-        // Row 1: ask for the total of a range of days
+        JPanel settingsRow = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        settingsRow.add(new JLabel("Algorithm"));
+        settingsRow.add(algorithmSelector);
+        settingsRow.add(new JLabel("Dataset"));
+        settingsRow.add(datasetSelector);
+
         JButton totalButton = new JButton("Total");
         JPanel queryRow = new JPanel(new FlowLayout(FlowLayout.LEFT));
         queryRow.add(new JLabel("From day"));
@@ -34,7 +50,6 @@ public class MainWindow extends JFrame {
         queryRow.add(toField);
         queryRow.add(totalButton);
 
-        // Row 2: change the sales of one day
         JButton updateButton = new JButton("Update");
         JPanel updateRow = new JPanel(new FlowLayout(FlowLayout.LEFT));
         updateRow.add(new JLabel("Set day"));
@@ -43,83 +58,226 @@ public class MainWindow extends JFrame {
         updateRow.add(valueField);
         updateRow.add(updateButton);
 
-        // Put the two rows on top of each other
-        JPanel controls = new JPanel(new BorderLayout());
-        controls.add(queryRow, BorderLayout.WEST);
-        controls.add(updateRow, BorderLayout.EAST);
+        JPanel controls = new JPanel();
+        controls.setLayout(new BoxLayout(controls, BoxLayout.Y_AXIS));
+        controls.add(settingsRow);
+        controls.add(queryRow);
+        controls.add(updateRow);
+        controls.setBorder(BorderFactory.createEmptyBorder(8, 12, 4, 12));
 
-        // Looks: white background, some space around, larger result text
-        queryRow.setOpaque(false);
-        updateRow.setOpaque(false);
-        controls.setBackground(Color.WHITE);
-        controls.setBorder(BorderFactory.createEmptyBorder(12, 16, 4, 16));
-        resultLabel.setBorder(BorderFactory.createEmptyBorder(12, 22, 16, 22));
-        resultLabel.setFont(new Font("Segoe UI", Font.BOLD, 18));
-        resultLabel.setOpaque(true);        // needed to show a background color
-        resultLabel.setBackground(Color.WHITE);
+        resultLabel.setBorder(BorderFactory.createEmptyBorder(12, 18, 12, 18));
+        JPanel footer = new JPanel(new BorderLayout());
+        footer.add(resultLabel, BorderLayout.CENTER);
+        footer.add(benchmarkButton, BorderLayout.EAST);
 
-        // Window layout: controls at the top, chart in the middle, result at the bottom
         add(controls, BorderLayout.NORTH);
         add(chart, BorderLayout.CENTER);
-        add(resultLabel, BorderLayout.SOUTH);
+        add(footer, BorderLayout.SOUTH);
 
-        // Connect each button to the method it runs
+        algorithmSelector.addActionListener(e -> changeAlgorithm());
+        datasetSelector.addActionListener(e -> changeDataset());
         totalButton.addActionListener(e -> showTotal());
         updateButton.addActionListener(e -> updateDay());
+        benchmarkButton.addActionListener(e -> runBenchmark());
     }
 
-    // Runs when "Total" is clicked
+    private void changeAlgorithm() {
+        AlgorithmOption selected = (AlgorithmOption) algorithmSelector.getSelectedItem();
+        if (selected == null || selected == activeAlgorithm) {
+            return;
+        }
+
+        try {
+            RangeSumAPI newStructure = selected.create(sales);
+            rangeSum = newStructure;
+            activeAlgorithm = selected;
+            resultLabel.setText("Using " + selected + " with " + sales.length + " days.");
+        } catch (ArithmeticException ex) {
+            algorithmSelector.setSelectedItem(activeAlgorithm);
+            resultLabel.setText("This dataset exceeds the numeric range supported by "
+                    + selected + ".");
+        }
+    }
+
+    private void changeDataset() {
+        DatasetOption selected = (DatasetOption) datasetSelector.getSelectedItem();
+        if (selected == null) {
+            return;
+        }
+
+        long[] newSales = selected.size == 5
+                ? SalesDataGenerator.demoSales()
+                : SalesDataGenerator.generateSales(selected.size, 20261223L + selected.size);
+        RangeSumAPI newStructure = activeAlgorithm.create(newSales);
+
+        sales = newSales;
+        rangeSum = newStructure;
+        chart.setSales(sales);
+        fromField.setText("1");
+        toField.setText(Integer.toString(sales.length));
+        dayField.setText("1");
+        resultLabel.setText("Loaded " + selected + " using " + activeAlgorithm + ".");
+    }
+
     private void showTotal() {
         try {
             int from = Integer.parseInt(fromField.getText().trim());
             int to = Integer.parseInt(toField.getText().trim());
             if (from < 1 || to > sales.length || from > to) {
-                resultLabel.setText("Please enter a range between 1 and " + sales.length);
+                resultLabel.setText("Enter a range between day 1 and day " + sales.length + ".");
                 return;
             }
-            long sum = 0;
-            for (int day = from; day <= to; day++) {
-                sum += sales[day - 1];          // day 1 is stored at index 0
-            }
-            chart.setRange(from, to);       // highlight the days that were added
-            resultLabel.setText("Total from day " + from + " to day " + to + " = " + sum);
+
+            long sum = rangeSum.rangeSum(from - 1, to - 1);
+            chart.setRange(from, to);
+            resultLabel.setText("Total from day " + from + " to day " + to + " = " + sum
+                    + "  |  " + activeAlgorithm + " work: "
+                    + rangeSum.getLastOperationWork());
         } catch (NumberFormatException ex) {
-            resultLabel.setText("Please enter whole numbers only");
+            resultLabel.setText("Enter whole numbers for the range.");
+        } catch (ArithmeticException ex) {
+            resultLabel.setText("The range total exceeds the supported numeric range.");
         }
     }
 
-    // Runs when "Update" is clicked
     private void updateDay() {
         try {
             int day = Integer.parseInt(dayField.getText().trim());
             long value = Long.parseLong(valueField.getText().trim());
             if (day < 1 || day > sales.length) {
-                resultLabel.setText("Please enter a day between 1 and " + sales.length);
+                resultLabel.setText("Enter a day between 1 and " + sales.length + ".");
                 return;
             }
+
+            rangeSum.update(day - 1, value);
             sales[day - 1] = value;
-            chart.repaint();        // draw the chart again with the new value
-            resultLabel.setText("Day " + day + " is now " + value);
+            chart.repaint();
+            resultLabel.setText("Day " + day + " is now " + value
+                    + "  |  " + activeAlgorithm + " work: "
+                    + rangeSum.getLastOperationWork());
         } catch (NumberFormatException ex) {
-            resultLabel.setText("Please enter whole numbers only");
+            resultLabel.setText("Enter whole numbers for the day and sales value.");
+        } catch (ArithmeticException ex) {
+            resultLabel.setText("That update would exceed the supported numeric range.");
         }
     }
 
+    private void runBenchmark() {
+        benchmarkButton.setEnabled(false);
+        resultLabel.setText("Running benchmark for all algorithms and workloads...");
+
+        new SwingWorker<String, Void>() {
+            @Override
+            protected String doInBackground() {
+                return BenchMark.runBenchmark(1_000);
+            }
+
+            @Override
+            protected void done() {
+                benchmarkButton.setEnabled(true);
+                try {
+                    JTextArea output = new JTextArea(get(), 24, 100);
+                    output.setEditable(false);
+                    output.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+                    output.setCaretPosition(0);
+                    JOptionPane.showMessageDialog(
+                            MainWindow.this,
+                            new JScrollPane(output),
+                            "Benchmark CSV",
+                            JOptionPane.INFORMATION_MESSAGE);
+                    resultLabel.setText("Benchmark completed for all algorithms and workloads.");
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    resultLabel.setText("Benchmark was interrupted.");
+                    JOptionPane.showMessageDialog(
+                            MainWindow.this, ex.toString(), "Benchmark error",
+                            JOptionPane.ERROR_MESSAGE);
+                } catch (ExecutionException ex) {
+                    Throwable cause = ex.getCause();
+                    String message = cause == null ? ex.toString() : cause.toString();
+                    resultLabel.setText("Benchmark failed.");
+                    JOptionPane.showMessageDialog(
+                            MainWindow.this, message, "Benchmark error",
+                            JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        }.execute();
+    }
+
     public static void main(String[] args) {
-        // Use the Windows style for buttons and boxes instead of the old Java style
         try {
             UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-        } catch (Exception ex) {
-            System.out.println("System style not available, using the default one");
+        } catch (ClassNotFoundException | InstantiationException | IllegalAccessException
+                 | UnsupportedLookAndFeelException ex) {
+            System.out.println("System style not available, using the default one.");
         }
 
-        // One larger font for the whole window
         Font font = new Font("Segoe UI", Font.PLAIN, 15);
         UIManager.put("Label.font", font);
         UIManager.put("Button.font", font);
         UIManager.put("TextField.font", font);
+        UIManager.put("ComboBox.font", font);
 
-        // Swing windows should be created on Swing's own thread
         SwingUtilities.invokeLater(() -> new MainWindow().setVisible(true));
+    }
+
+    private enum AlgorithmOption {
+        BRUTE_FORCE("Brute Force") {
+            @Override
+            RangeSumAPI create(long[] values) {
+                return new BruteForceArray(values);
+            }
+        },
+        PREFIX_SUM("Prefix Sum") {
+            @Override
+            RangeSumAPI create(long[] values) {
+                return new PrefixSumArray(values);
+            }
+        },
+        FENWICK_TREE("Fenwick Tree") {
+            @Override
+            RangeSumAPI create(long[] values) {
+                return new FenwickTree(values);
+            }
+        },
+        SEGMENT_TREE("Segment Tree") {
+            @Override
+            RangeSumAPI create(long[] values) {
+                return new SegmentTree(values);
+            }
+        };
+
+        private final String label;
+
+        AlgorithmOption(String label) {
+            this.label = label;
+        }
+
+        abstract RangeSumAPI create(long[] values);
+
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    private enum DatasetOption {
+        DEMO("5 days", 5),
+        THOUSAND("1,000 days", 1_000),
+        TEN_THOUSAND("10,000 days", 10_000),
+        HUNDRED_THOUSAND("100,000 days", 100_000);
+
+        private final String label;
+        private final int size;
+
+        DatasetOption(String label, int size) {
+            this.label = label;
+            this.size = size;
+        }
+
+        @Override
+        public String toString() {
+            return label;
+        }
     }
 }

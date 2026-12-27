@@ -2,6 +2,7 @@ package gui;
 
 import javax.swing.*;
 import java.awt.*;
+import java.util.Arrays;
 
 import core.*;
 import data.*;
@@ -30,9 +31,13 @@ public class MainWindow extends JFrame {
     private final JTextField toField = new JTextField("4", 5);
     private final JTextField dayField = new JTextField("3", 5);
     private final JTextField valueField = new JTextField("10", 5);
+    private final JTextField newDayField = new JTextField("8", 5);
 
     // Shows the answer or an error message
     private final JLabel resultLabel = new JLabel("Result: -");
+    private final JLabel updateLabel = new JLabel("Last update: -");
+    private static final long MAX_SALES = 10_000_000_000_000L;    // keeps every total far below the limit of long
+    private boolean totalShown = false;      // becomes true after total first clicked
 
     public MainWindow() {
         setTitle("Live Sales Analytics");
@@ -66,10 +71,19 @@ public class MainWindow extends JFrame {
         updateRow.add(valueField);
         updateRow.add(updateButton);
 
-        // Put the two groups side by side
+        // Same row: add or remove a day at the end
+        JButton addButton = new JButton("Add day");
+        updateRow.add(Box.createHorizontalStrut(40));   // gap between the two groups
+        updateRow.add(new JLabel("New day value"));
+        updateRow.add(newDayField);
+        updateRow.add(addButton);
+        JButton removeButton = new JButton("Remove last day");
+        updateRow.add(removeButton);
+
+        // Put the two rows on top of each other
         JPanel controls = new JPanel(new BorderLayout());
-        controls.add(queryRow, BorderLayout.WEST);
-        controls.add(updateRow, BorderLayout.EAST);
+        controls.add(queryRow, BorderLayout.NORTH);
+        controls.add(updateRow, BorderLayout.SOUTH);
 
         // Looks: white background, some space around, larger result text
         queryRow.setOpaque(false);
@@ -85,7 +99,9 @@ public class MainWindow extends JFrame {
         JPanel footer = new JPanel(new BorderLayout());
         footer.setBackground(Color.WHITE);
         footer.setBorder(BorderFactory.createEmptyBorder(0, 0, 12, 22));
+        footer.add(updateLabel, BorderLayout.NORTH);
         footer.add(resultLabel, BorderLayout.CENTER);
+        updateLabel.setBorder(BorderFactory.createEmptyBorder(0, 22, 0, 0));
         footer.add(benchmarkButton, BorderLayout.EAST);
 
         // Window layout: controls at the top, chart in the middle, result at the bottom
@@ -96,6 +112,8 @@ public class MainWindow extends JFrame {
         // Connect each button to the method it runs
         totalButton.addActionListener(e -> showTotal());
         updateButton.addActionListener(e -> updateDay());
+        addButton.addActionListener(e -> addDay());
+        removeButton.addActionListener(e -> removeLastDay());
         methodBox.addActionListener(e -> changeMethod());
         dataBox.addActionListener(e -> changeData());
         benchmarkButton.addActionListener(e -> runBenchmark());
@@ -114,11 +132,30 @@ public class MainWindow extends JFrame {
             long sum = structure.rangeSum(from - 1, to - 1);   // day 1 is stored at index 0
             long time = System.nanoTime() - start;
             chart.setRange(from, to);       // highlight the days that were added
-            resultLabel.setText("Total from day " + from + " to day " + to + " = " + sum
+            totalShown = true;
+
+            // For a small range, show every value that was added: 2 + 7 + 3 =
+            int days = to - from + 1;
+            String values = "";
+            if (days > 1 && days <= 10) {
+                for (int day = from; day <= to; day++) {
+                    values += sales[day - 1] + (day < to ? " + " : " = ");
+                }
+            }
+            resultLabel.setText("Total from day " + from + " to day " + to + " (" + days + " days) = " + values + sum
                 + "   |   " + methodBox.getSelectedItem() + ": "
                 + structure.getLastOperationWork() + " steps, " + time + " ns");
         } catch (NumberFormatException ex) {
             resultLabel.setText("Please enter whole numbers only");
+        }
+    }
+
+    // Runs after the data changes: calculates the total again only if the user already asked for one
+    private void refreshTotal() {
+        if (totalShown) {
+            showTotal();
+        } else {
+            resultLabel.setText("Result: -");
         }
     }
 
@@ -127,17 +164,81 @@ public class MainWindow extends JFrame {
         try {
             int day = Integer.parseInt(dayField.getText().trim());
             long value = Long.parseLong(valueField.getText().trim());
+
+            if (value < 0 || value > MAX_SALES) {
+                resultLabel.setText("Please enter sales between 0 and " + MAX_SALES);
+                return;
+            }
+
             if (day < 1 || day > sales.length) {
                 resultLabel.setText("Please enter a day between 1 and " + sales.length);
                 return;
             }
+
+            long oldValue = sales[day - 1];
             sales[day - 1] = value;
+            long start = System.nanoTime();
             structure.update(day - 1, value);       // keep the data structure in sync
+            long time = System.nanoTime() - start;
+
+            updateLabel.setText("Last update: Day " + day + ": " + oldValue + " \u2192 " + value
+                + "   |   " + methodBox.getSelectedItem() + ": "
+                + structure.getLastOperationWork() + " steps, " + time + " ns");
+
             chart.repaint();        // draw the chart again with the new value
-            showTotal();
+            refreshTotal();
         } catch (NumberFormatException ex) {
             resultLabel.setText("Please enter whole numbers only");
         }
+    }
+
+    // Runs when "Add day" is clicked
+    private void addDay() {
+        try {
+            long value = Long.parseLong(newDayField.getText().trim());
+            if (value < 0 || value > MAX_SALES) {
+                resultLabel.setText("Please enter sales between 0 and " + MAX_SALES);
+                return;
+            }
+            sales = Arrays.copyOf(sales, sales.length + 1);
+            sales[sales.length - 1] = value;
+            chart.setSales(sales);
+
+            long start = System.nanoTime();
+            changeMethod();     // the structures have a fixed size, so build again with the new day
+            long time = System.nanoTime() - start;
+            updateLabel.setText("Last update: Added day " + sales.length + ": " + value
+                + "   |   " + methodBox.getSelectedItem() + ": rebuilt in " + time + " ns");
+            refreshTotal();
+        } catch (NumberFormatException ex) {
+            resultLabel.setText("Please enter whole numbers only");
+        }
+    }
+
+    // Runs when "Remove last day" is clicked
+    private void removeLastDay() {
+        if (sales.length == 1) {
+            resultLabel.setText("At least one day must stay");
+            return;
+        }
+        int removedDay = sales.length;
+        long oldValue = sales[removedDay - 1];
+        sales = Arrays.copyOf(sales, removedDay - 1);       // same values without the last one
+        chart.setSales(sales);
+        long start = System.nanoTime();
+        changeMethod();         // build again without the removed day
+        long time = System.nanoTime() - start;
+        updateLabel.setText("Last update: Removed day " + removedDay + ": " + oldValue
+            + "   |   " + methodBox.getSelectedItem() + ": rebuilt in " + time + " ns");
+
+        // If the selected range used the removed day, make the range end at the new last day
+        if (toField.getText().trim().equals(String.valueOf(removedDay))) {
+            toField.setText(String.valueOf(sales.length));
+        }
+        if (fromField.getText().trim().equals(String.valueOf(removedDay))) {
+            fromField.setText(String.valueOf(sales.length));
+        }
+        refreshTotal();
     }
 
     // Runs when another method is chosen in the dropdown
@@ -168,8 +269,11 @@ public class MainWindow extends JFrame {
             toField.setText(String.valueOf(days * 7 / 10));        // for example 70000
         }
         chart.setSales(sales);
+        updateLabel.setText("Last update: -");
         changeMethod();             // build the data structure again from the new data
-        showTotal();
+        totalShown = false;         // new data: wait until the user asks for a total
+        chart.setRange(0, 0);       // no days selected
+        refreshTotal();
     }
 
     // Runs when "Run benchmark" is clicked
@@ -181,17 +285,22 @@ public class MainWindow extends JFrame {
         new SwingWorker<String, Void>() {
             @Override
             protected String doInBackground() {
-                return BenchMark.runBenchmark(1_000);
+                BenchMark.runBenchmark(1_000);  // warmup, to avoid measuring the JIT compilation time
+                return BenchMark.runBenchmark(10_000);
             }
 
             @Override
             protected void done() {         // runs when the benchmark is finished
                 benchmarkButton.setEnabled(true);
                 try {
-                    JTextArea output = new JTextArea(get(), 24, 100);
+                    String csv = get();
+                    JTextArea output = new JTextArea(csv, 24, 100);
                     output.setEditable(false);
                     output.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
-                    JOptionPane.showMessageDialog(MainWindow.this, new JScrollPane(output));
+                    JTabbedPane tabs = new JTabbedPane();
+                    tabs.addTab("Chart", new CostChart(csv));
+                    tabs.addTab("Table", new JScrollPane(output));
+                    JOptionPane.showMessageDialog(MainWindow.this, tabs, "Benchmark", JOptionPane.PLAIN_MESSAGE);        
                     resultLabel.setText("Benchmark finished");
                 } catch (Exception ex) {
                     resultLabel.setText("Benchmark failed: " + ex.getMessage());
